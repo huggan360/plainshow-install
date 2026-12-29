@@ -1,5 +1,10 @@
 # Changelog
 
+## v1.2.0
+
+- The installer can add the photo editor to Cloud.
+
+
 ## v1.1.1
 
 - The dashboard's site passes the Assistant's progress on as it happens (no buffering or compression on that one address).

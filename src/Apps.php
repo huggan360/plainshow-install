@@ -24,6 +24,9 @@ final class Apps
         'split' => ['name' => 'Split', 'repo' => 'plainshow-split', 'kind' => 'release', 'sub' => 'split', 'about' => 'Share expenses in groups (in Swedish).'],
     ];
 
+    /** Extends Cloud and has no address of its own. */
+    public const PHOTO = 'plainshow-photo';
+
     /** The extensions to choose from, id => label. */
     public static function extensions(): array
     {
@@ -50,7 +53,12 @@ final class Apps
     /** The newest release tag (vX.Y.Z) of an app on GitHub. */
     public static function latest(string $id): string
     {
-        $output = Shell::run(['git', 'ls-remote', '--tags', '--refs', self::repo($id), 'v*'], timeout: 120);
+        return self::newest(self::repo($id), self::name($id));
+    }
+
+    public static function newest(string $repo, string $name): string
+    {
+        $output = Shell::run(['git', 'ls-remote', '--tags', '--refs', $repo, 'v*'], timeout: 120);
         $tags = [];
         foreach (preg_split('/\R/', trim($output)) ?: [] as $line) {
             if (preg_match('#refs/tags/(v\d+\.\d+\.\d+)$#', $line, $match)) {
@@ -59,7 +67,7 @@ final class Apps
         }
         usort($tags, fn ($a, $b) => version_compare(ltrim($b, 'v'), ltrim($a, 'v')));
         if (! $tags) {
-            throw new \RuntimeException('No release of '.self::name($id).' was found on GitHub.');
+            throw new \RuntimeException('No release of '.$name.' was found on GitHub.');
         }
 
         return $tags[0];

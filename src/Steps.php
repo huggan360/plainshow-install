@@ -433,6 +433,7 @@ final class Steps
                 'deploy_user' => self::DEPLOY_USER,
                 'sources' => self::SRC,
                 'cloud_dir' => self::SRV.'/cloud',
+                'photo_dir' => self::SRV.'/plainshow-photo',
                 'latex_dir' => self::SRV.'/latex',
                 'latex_websocket' => 'systemd',
                 'blog_uploads' => self::SRV.'/blog-uploads',
@@ -954,6 +955,9 @@ final class Steps
             $this->occ(['app:enable', $app]);
         }
         $this->occ(['app:enable', 'plainshow']);
+        if ($this->answer('photo')) {
+            $this->photo($dir);
+        }
         $this->occ(['background:cron']);
         $login = $this->url('login');
         $this->occ(['user_oidc:provider', 'PlainShow', '--clientid='.$this->state->secret('client_cloud_id'), '--clientsecret-env=PLAINSHOW_CLIENT_SECRET', "--discoveryuri=$login/.well-known/openid-configuration",
@@ -1000,6 +1004,26 @@ final class Steps
         Shell::run(['install', '-D', '-o', 'root', '-g', 'root', '-m', '0755', "$core/account-helper.py", '/usr/local/libexec/plainshow-account-helper']);
         Shell::write('/etc/sudoers.d/92-plainshow-account-helper', (string) file_get_contents("$core/account-helper.sudoers"), 0440);
         Shell::run(['visudo', '-cf', '/etc/sudoers.d/92-plainshow-account-helper']);
+    }
+
+    /** The photo editor: its own checkout, linked into Cloud, so Updates can move it forward alone. */
+    private function photo(string $cloud): void
+    {
+        $dir = self::SRV.'/plainshow-photo';
+        $repo = Apps::GITHUB.Apps::PHOTO.'.git';
+        $tag = $this->state->version('photo') ?? Apps::newest($repo, 'Photo');
+        if (! is_dir("$dir/.git")) {
+            $this->mkdir($dir, self::DEPLOY_USER, $this->webGroup(), 02775);
+            $this->asDeploy(['git', '-c', 'advice.detachedHead=false', 'clone', '--quiet', '--branch', $tag, $repo, $dir], timeout: 3600);
+        } else {
+            $this->asDeploy(['git', 'fetch', '--quiet', '--tags', 'origin'], $dir);
+            $this->asDeploy(['git', '-c', 'advice.detachedHead=false', 'checkout', '--quiet', $tag], $dir);
+        }
+        $this->state->setVersion('photo', $tag);
+        if (! is_link("$cloud/custom_apps/plainshow_photo")) {
+            $this->asDeploy(['ln', '-s', "$dir/cloud", "$cloud/custom_apps/plainshow_photo"], $cloud);
+        }
+        $this->occ(['app:enable', 'plainshow_photo']);
     }
 
     /** The first admin is Cloud's admin too: the account exists before the first sign-in and joins the admin group. */

@@ -120,6 +120,8 @@ final class Installer
             hint: 'Space selects or clears an app, Enter goes on.',
         );
 
+        $photo = in_array('cloud', $apps, true) && confirm('Add the photo editor to Cloud?', true, hint: 'Edit photos and RAW files in the browser and in the PlainShow Photo program.');
+
         $hosts = [];
         foreach (['core', 'login', ...$apps] as $app) {
             $hosts[$app] = Apps::defaultHost($app, $domain);
@@ -190,11 +192,12 @@ final class Installer
                 validate: fn ($value) => trim($value) === '' || filter_var(trim($value), FILTER_VALIDATE_EMAIL) ? null : 'Enter an e-mail address, or leave it empty.',
             )) ?: null,
         ];
-        $answers = $this->askPassword(['domain' => $domain, 'apps' => array_values($apps), 'hosts' => $hosts, 'tls' => $tls, 'email' => $email, 'tex' => $tex, 'assistant' => $assistant, 'admin' => $admin]);
+        $answers = $this->askPassword(['domain' => $domain, 'apps' => array_values($apps), 'photo' => $photo, 'hosts' => $hosts, 'tls' => $tls, 'email' => $email, 'tex' => $tex, 'assistant' => $assistant, 'admin' => $admin]);
 
         table(['', ''], [
             ['Domain', $domain],
             ['Apps', implode(', ', array_map([Apps::class, 'name'], ['core', 'login', ...$apps]))],
+            ['Photo editor', $photo ? 'Yes' : 'No'],
             ['Certificates', $tls === 'letsencrypt' ? "Let's Encrypt ($email)" : 'Self-signed'],
             ['Assistant', $assistant ? 'Yes' : 'No'],
             ['Administrator', $admin['username']],
@@ -235,6 +238,7 @@ final class Installer
         foreach (['core', 'login', ...$answers['apps']] as $app) {
             $answers['hosts'][$app] ??= Apps::defaultHost($app, $answers['domain']);
         }
+        $answers['photo'] = ($answers['photo'] ?? false) === true && in_array('cloud', $answers['apps'], true);
         $answers['tls'] = ($answers['tls'] ?? 'letsencrypt') === 'selfsigned' ? 'selfsigned' : 'letsencrypt';
         $answers['tex'] ??= 'medium';
         // Answer files leave the Assistant out unless they ask for it (it builds for a while and downloads a model).
