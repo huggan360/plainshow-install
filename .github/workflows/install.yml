@@ -23,9 +23,17 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Install PlainShow
-        run: tests/docker/run.sh ${{ matrix.distro }}
+        # Arch has no data drive, so both kinds of server are tried.
+        env:
+          PLAINSHOW_TEST_DRIVE: ${{ matrix.distro != 'arch' && '1' || '' }}
+        run: |
+          php tests/storage.php
+          tests/docker/run.sh ${{ matrix.distro }}
       - name: Sign in to every app
         run: tests/docker/signin.sh ${{ matrix.distro }}
+      - name: Files are on the data drive
+        if: matrix.distro != 'arch'
+        run: tests/docker/drive.sh ${{ matrix.distro }}
       - name: Show the install log
         if: failure()
         run: docker exec plainshow-test-${{ matrix.distro }} tail -n 300 /var/log/plainshow-install.log || true

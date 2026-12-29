@@ -178,6 +178,8 @@ final class Installer
             default: 'medium',
         ) : null;
 
+        $data = $this->askData();
+
         note('Now your own account. It is the first administrator: you sign in with it everywhere, and create the other accounts from the dashboard.');
         $admin = [
             'username' => trim(text(
@@ -192,7 +194,7 @@ final class Installer
                 validate: fn ($value) => trim($value) === '' || filter_var(trim($value), FILTER_VALIDATE_EMAIL) ? null : 'Enter an e-mail address, or leave it empty.',
             )) ?: null,
         ];
-        $answers = $this->askPassword(['domain' => $domain, 'apps' => array_values($apps), 'photo' => $photo, 'hosts' => $hosts, 'tls' => $tls, 'email' => $email, 'tex' => $tex, 'assistant' => $assistant, 'admin' => $admin]);
+        $answers = $this->askPassword(['domain' => $domain, 'apps' => array_values($apps), 'photo' => $photo, 'hosts' => $hosts, 'tls' => $tls, 'email' => $email, 'tex' => $tex, 'assistant' => $assistant, 'data' => $data, 'admin' => $admin]);
 
         table(['', ''], [
             ['Domain', $domain],
@@ -200,6 +202,7 @@ final class Installer
             ['Photo editor', $photo ? 'Yes' : 'No'],
             ['Certificates', $tls === 'letsencrypt' ? "Let's Encrypt ($email)" : 'Self-signed'],
             ['Assistant', $assistant ? 'Yes' : 'No'],
+            ['Files', $data],
             ['Administrator', $admin['username']],
         ]);
         if (! confirm('Install PlainShow now?', true)) {
@@ -207,6 +210,33 @@ final class Installer
         }
 
         return $answers;
+    }
+
+    /** Where the files that grow go: the best data drive is suggested. */
+    private function askData(): string
+    {
+        $best = Storage::automatic();
+        $options = [];
+        foreach (Storage::drives() as $drive) {
+            $options[$drive['path'].'/'.Storage::FOLDER] = $drive['path'].' ('.Storage::size($drive['free']).' free of '.Storage::size($drive['size']).')';
+        }
+        $options[Steps::SRV] = 'The system disk ('.Storage::size((float) disk_free_space('/')).' free)';
+        $options['other'] = 'Another folder';
+        if (count($options) === 2) {
+            note('No separate data drive was found, so files go on the system disk. To use one, mount it with a line in /etc/fstab (ext4, xfs or btrfs) and start the installer again.');
+        }
+        $choice = select(
+            label: 'Where should files go?',
+            options: $options,
+            default: $best,
+            hint: 'Cloud\'s files and thumbnails, LaTeX projects, the blog\'s uploads and the Assistant\'s model. A drive of its own keeps the system disk free.',
+        );
+
+        return $choice !== 'other' ? $choice : rtrim(trim(text(
+            label: 'Folder for files',
+            placeholder: '/mnt/data/plainshow',
+            validate: fn ($value) => Storage::problem(rtrim(trim($value), '/')),
+        )), '/');
     }
 
     private function askPassword(array $answers): array
@@ -241,6 +271,16 @@ final class Installer
         $answers['photo'] = ($answers['photo'] ?? false) === true && in_array('cloud', $answers['apps'], true);
         $answers['tls'] = ($answers['tls'] ?? 'letsencrypt') === 'selfsigned' ? 'selfsigned' : 'letsencrypt';
         $answers['tex'] ??= 'medium';
+        // A drive is found by itself; "system" keeps everything on the system disk. A place already in use stays.
+        $data = (string) ($this->state->answer('data') ?? ($this->state->done('accounts') ? 'system' : $answers['data'] ?? 'auto'));
+        $answers['data'] = match ($data) {
+            'auto' => Storage::automatic(),
+            'system', Steps::SRV => Steps::SRV,
+            default => rtrim($data, '/'),
+        };
+        if ($answers['data'] !== Steps::SRV && ($problem = Storage::problem($answers['data'])) !== null) {
+            throw new \InvalidArgumentException("The answers file's data folder cannot be used. $problem");
+        }
         // Answer files leave the Assistant out unless they ask for it (it builds for a while and downloads a model).
         $answers['assistant'] = (bool) ($answers['assistant'] ?? false) && Assistant::model() !== null;
 

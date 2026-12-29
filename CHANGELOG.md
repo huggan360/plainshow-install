@@ -1,5 +1,11 @@
 # Changelog
 
+## v1.3.0
+
+- Files that grow go on a data drive when the server has one: Cloud's files with their thumbnails and photo edits, LaTeX projects, the blog's uploads and the Assistant's model. The installer finds the drive, suggests the one with the most room and lets you choose; a server without one works as before. The programs and the database stay on the system disk.
+- Services that read the drive start after it is mounted.
+- An install that already has its files keeps them where they are.
+
 ## v1.2.0
 
 - The installer can add the photo editor to Cloud.

@@ -56,10 +56,18 @@ continues where it stopped. Everything is logged to
 |---|---|
 | `/srv/plainshow/<app>` | the apps (releases and `current`, or a git checkout) |
 | `/srv/plainshow/src` | the git checkouts releases are built from |
-| `/srv/plainshow/cloud-data` | Cloud's files |
+| `<files>/cloud-data` | Cloud's files, thumbnails and photo edits |
+| `<files>/latex-projects`, `<files>/blog-uploads`, `<files>/assistant` | LaTeX projects, the blog's uploads, the Assistant's model |
 | `/etc/plainshow/platform.json` | the address of every app (no secrets) |
 | `/etc/plainshow/install/state.json` | the installer's answers and secrets (root only) |
 | `/etc/plainshow/apache` | the Apache sites |
+
+`<files>` is a drive of its own when the server has one, so the system disk
+stays free. The installer finds drives that are mounted through `/etc/fstab`
+(or ZFS) with ext4, xfs, btrfs or the like and at least 20 GB free, suggests the
+one with the most room, and lets you choose another folder. Without such a drive it is
+`/srv/plainshow`. The installer never formats or mounts a drive. The programs and
+the database stay on the system disk.
 
 The `plainshow` system user owns the code and runs Updates.
 
@@ -71,3 +79,6 @@ For a scripted install, put the answers in a JSON file and pass
 ```sh
 curl -fsSL https://raw.githubusercontent.com/huggan360/plainshow-install/main/install.sh | sudo bash -s -- --answers=/root/answers.json
 ```
+
+`"data"` says where files go: `"auto"` (the default: the best data drive, else the
+system disk), `"system"`, or a folder such as `"/mnt/data/plainshow"`.

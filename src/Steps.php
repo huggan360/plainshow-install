@@ -13,7 +13,8 @@ use RuntimeException;
  *
  *   /srv/plainshow/src/<app>      git checkouts the release apps are built from
  *   /srv/plainshow/<app>          releases, shared state and `current` (core, login, blog, split)
- *   /srv/plainshow/latex, cloud   the checkout apps; cloud-data is Cloud's files
+ *   /srv/plainshow/latex, cloud   the checkout apps
+ *   <data>/cloud-data, ...         the files that grow: on a data drive when there is one (Storage), else here
  *   /etc/plainshow                platform.json (no secrets), Apache and TLS files
  *
  * The `plainshow` user owns the code and runs Updates; each Laravel app and
@@ -112,6 +113,35 @@ final class Steps
         return $this->state->answer($key, $default);
     }
 
+    /** A folder for files that grow, on the drive chosen for them. */
+    private function data(string $folder): string
+    {
+        return $this->answer('data', self::SRV)."/$folder";
+    }
+
+    private function onDrive(): bool
+    {
+        return $this->answer('data', self::SRV) !== self::SRV;
+    }
+
+    /** Keeps a folder of an app on the data drive, reached through a link. A folder that already holds files stays where it is. */
+    private function keepOnDrive(string $path, string $folder): string
+    {
+        if (! $this->onDrive() || is_link($path)) {
+            return is_link($path) ? (string) readlink($path) : $path;
+        }
+        if (is_dir($path) && ! @rmdir($path)) {
+            return $path;
+        }
+        $target = $this->data($folder);
+        if (! is_dir($target)) {
+            mkdir($target, 0755, true);
+        }
+        symlink($target, $path);
+
+        return $target;
+    }
+
     private function has(string $app): bool
     {
         return in_array($app, ['core', 'login'], true) || in_array($app, (array) $this->answer('apps', []), true);
@@ -135,7 +165,25 @@ final class Steps
 
     private function web(): void
     {
+        $this->afterDrive();
         $this->webServer();
+    }
+
+    /** What reads the data drive starts after it is mounted. */
+    private function afterDrive(): void
+    {
+        if (! $this->onDrive() || ($mount = Storage::mount($this->answer('data'))) === '/') {
+            return;
+        }
+        $unit = trim(Shell::run(['systemd-escape', '-p', '--suffix=mount', $mount]));
+        foreach ([$this->distro->fpmService(), $this->distro->webService(), 'notify_push', 'plainshow-latex-websocket', 'plainshow-cloud-cron', 'plainshow-ai'] as $service) {
+            $dir = '/etc/systemd/system/'.preg_replace('/\.service$/', '', $service).'.service.d';
+            if (! is_dir($dir)) {
+                mkdir($dir, 0755, true);
+            }
+            Shell::write("$dir/plainshow-data.conf", "# Written by plainshow-install: files are on a drive of their own.\n[Unit]\nWants=$unit\nAfter=$unit\n");
+        }
+        $this->systemctl('daemon-reload');
     }
 
     private function webUser(): string
@@ -342,6 +390,10 @@ final class Steps
         $this->mkdir('/etc/plainshow', 'root', 'root', 0755);
         $this->mkdir(self::SRV, 'root', 'root', 0755);
         $this->mkdir(self::SRC, self::DEPLOY_USER, self::DEPLOY_USER, 0755);
+        if ($this->onDrive()) {
+            // Root's own: when the drive is missing, no app can fill the system disk in its place.
+            $this->mkdir($this->answer('data'), 'root', 'root', 0755);
+        }
         foreach (['core', 'login', 'blog', 'split'] as $app) {
             if ($this->has($app)) {
                 // The app's own user (the web server's for the blog) reads its shared config and storage.
@@ -436,7 +488,7 @@ final class Steps
                 'photo_dir' => self::SRV.'/plainshow-photo',
                 'latex_dir' => self::SRV.'/latex',
                 'latex_websocket' => 'systemd',
-                'blog_uploads' => self::SRV.'/blog-uploads',
+                'blog_uploads' => $this->data('blog-uploads'),
                 // Core shows the Assistant only where its model is installed.
                 'assistant' => $this->answer('assistant') ? 'on' : 'off',
             ],
@@ -579,7 +631,10 @@ final class Steps
             Shell::run(['setsebool', '-P', 'httpd_can_network_connect', '1', 'httpd_can_network_connect_db', '1', 'httpd_unified', '1', 'httpd_execmem', '1']);
             Shell::ok(['semanage', 'fcontext', '-a', '-t', 'httpd_sys_rw_content_t', self::SRV.'(/.*)?']);
             Shell::ok(['semanage', 'fcontext', '-a', '-t', 'httpd_sys_content_t', Templates::ACME.'(/.*)?']);
-            Shell::run(['restorecon', '-R', self::SRV, Templates::ACME]);
+            if ($this->onDrive()) {
+                Shell::ok(['semanage', 'fcontext', '-a', '-t', 'httpd_sys_rw_content_t', preg_quote($this->answer('data')).'(/.*)?']);
+            }
+            Shell::run(['restorecon', '-R', self::SRV, ...($this->onDrive() ? [$this->answer('data')] : []), Templates::ACME]);
         }
     }
 
@@ -787,7 +842,7 @@ final class Steps
         foreach (['app', 'app/sessions', 'app/cache', 'app/storage'] as $dir) {
             $this->mkdir(self::SRV."/blog/shared/$dir", self::DEPLOY_USER, $group, 02770);
         }
-        $uploads = self::SRV.'/blog-uploads';
+        $uploads = $this->data('blog-uploads');
         foreach (['', '/assets', '/assets/vids', '/assets/profile_pictures', '/sand'] as $dir) {
             $this->mkdir($uploads.$dir, $this->webUser(), $group, 02775);
         }
@@ -805,8 +860,12 @@ final class Steps
         $dir = self::SRV.'/latex';
         $group = $this->webGroup();
         $this->mkdir("$dir/config", self::DEPLOY_USER, $group, 0750);
-        foreach (['temp', 'sessions'] as $writable) {
-            $this->mkdir("$dir/$writable", $this->webUser(), $group, 02770);
+        $projects = $this->keepOnDrive("$dir/temp", 'latex-projects');
+        if (is_link("$dir/temp") && ! str_contains((string) @file_get_contents("$dir/.git/info/exclude"), "/temp\n")) {
+            file_put_contents("$dir/.git/info/exclude", "/temp\n", FILE_APPEND);
+        }
+        foreach ([$projects, "$dir/sessions"] as $writable) {
+            $this->mkdir($writable, $this->webUser(), $group, 02770);
         }
         $write = fn (string $name, string $content) => Shell::write("$dir/config/$name.php", $content, 0640, self::DEPLOY_USER, $group);
         $write('database', $this->phpConfig('LaTeX\'s database.', ['host' => 'localhost', 'user' => $user, 'password' => $this->state->secret("db_$user", 40), 'database' => $database]));
@@ -839,8 +898,11 @@ final class Steps
             Shell::run(['useradd', '--system', '--no-create-home', '--home-dir', '/nonexistent', '--shell', $nologin, '--comment', 'PlainShow Assistant model', Assistant::USER]);
         }
         $dir = Assistant::DIR;
-        foreach ([$dir, "$dir/bin", "$dir/models"] as $path) {
+        foreach ([$dir, "$dir/bin"] as $path) {
             $this->mkdir($path, 'root', 'root', 0755);
+        }
+        foreach (['models', 'src'] as $folder) {
+            $this->mkdir($this->keepOnDrive("$dir/$folder", "assistant/$folder"), 'root', 'root', 0755);
         }
 
         // llama.cpp at the tested commit, built once per commit and hardware.
@@ -903,7 +965,7 @@ final class Steps
     {
         [$database, $user] = self::DATABASES['cloud'];
         $dir = self::SRV.'/cloud';
-        $data = self::SRV.'/cloud-data';
+        $data = $this->data('cloud-data');
         $web = $this->webUser();
         $group = $this->webGroup();
         $this->asDeploy(['composer', 'install', '--no-dev', '--optimize-autoloader', '--no-interaction', '--no-progress', '--working-dir', 'apps/plainshow'], $dir);

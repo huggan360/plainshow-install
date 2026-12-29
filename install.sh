@@ -47,7 +47,7 @@ case "$FAMILY" in
 debian)
     export DEBIAN_FRONTEND=noninteractive
     run apt-get update -q
-    run apt-get install -y -q --no-install-recommends ca-certificates curl gnupg lsb-release
+    run apt-get install -y -q --no-install-recommends ca-certificates curl gnupg lsb-release util-linux mount
     for version in 8.5 8.4; do
         if apt-cache policy "php$version-cli" 2>/dev/null | grep 'Candidate: [0-9]' >/dev/null; then PHP=$version; break; fi
     done
@@ -96,7 +96,7 @@ fedora)
         fi
         PHP=8.4
     fi
-    run dnf -y install php-cli php-mbstring php-xml php-pecl-zip php-intl php-process git unzip xz curl tar
+    run dnf -y install php-cli php-mbstring php-xml php-pecl-zip php-intl php-process git unzip xz curl tar util-linux
     PHP_BIN=/usr/bin/php
     ;;
 arch)
@@ -112,7 +112,7 @@ arch)
     ;;
 suse)
     run zypper -n refresh
-    run zypper -n install php8 php8-cli php8-mbstring php8-xmlreader php8-xmlwriter php8-dom php8-curl php8-zip php8-intl php8-openssl php8-phar php8-iconv php8-posix php8-tokenizer php8-ctype php8-fileinfo git unzip xz curl tar
+    run zypper -n install php8 php8-cli php8-mbstring php8-xmlreader php8-xmlwriter php8-dom php8-curl php8-zip php8-intl php8-openssl php8-phar php8-iconv php8-posix php8-tokenizer php8-ctype php8-fileinfo git unzip xz curl tar util-linux
     PHP=$(php -r 'echo PHP_MAJOR_VERSION . "." . PHP_MINOR_VERSION;')
     PHP_BIN=/usr/bin/php
     ;;
