@@ -128,7 +128,9 @@ final class Assistant
     /** CMake options for the build: always native to this CPU, plus the GPU when there is one. */
     public static function cmakeOptions(string $backend): array
     {
-        $options = ['-DCMAKE_BUILD_TYPE=Release', '-DGGML_NATIVE=ON', '-DLLAMA_CURL=OFF', '-DLLAMA_BUILD_TESTS=OFF', '-DGGML_CCACHE=OFF'];
+        $options = ['-DCMAKE_BUILD_TYPE=Release', '-DGGML_NATIVE=ON', '-DLLAMA_CURL=OFF', '-DLLAMA_BUILD_TESTS=OFF', '-DGGML_CCACHE=OFF',
+            // The server's own web page is never used, and its download breaks the build when it is gone.
+            '-DLLAMA_BUILD_UI=OFF', '-DLLAMA_USE_PREBUILT_UI=OFF'];
 
         return [...$options, ...match ($backend) {
             'cuda' => ['-DGGML_CUDA=ON'],

@@ -3,6 +3,7 @@
 ## v1.2.0
 
 - The installer can add the photo editor to Cloud.
+- The Assistant's model server builds again: it no longer downloads a web page it never shows.
 
 
 ## v1.1.1
